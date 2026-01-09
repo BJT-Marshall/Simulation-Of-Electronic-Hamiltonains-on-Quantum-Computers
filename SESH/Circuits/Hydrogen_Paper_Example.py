@@ -5,7 +5,7 @@ from qiskit.circuit.library import UnitaryGate
 from qiskit_aer import AerSimulator
 from Second_Quantised_Operators_Circuit import SecondQuantisedOperatorCircuit
 import matplotlib.pyplot as plt
-from Trotterization import generate_unitary_decomposition
+from Trotterization import trotter_decomposition, naive_trotter
 
 #H_2 molecule simulation directly from the paper https://arxiv.org/pdf/1001.3855 using the simplified circuits derived in the paper for the case specific simulation of two and three electron interaction terms.
 
@@ -48,12 +48,25 @@ state_prep = QuantumCircuit(4)
 
 #h_1 (single electron propogators) is simulated by the circuit:
 
-def single_elec_prop_circuit(t):
+#Both single_elec_prop_circuit methods work just the second one doesnt use the class for no reason
+def single_elec_prop_circuit_(t):
     H_1 = [['N',h11,[0]],['N',h22,[1]],['N',h33,[2]],['N',h44,[3]]]
 
     qc = suzuki_trotter_decomp(state_prep.num_qubits,H_1,t,1)
     qc.name = 'One-Elec-Prop(t='+str(t)+')'
+    #qc.draw(output = 'mpl', filename = '1EP')
 
+    return qc
+
+def single_elec_prop_circuit(t):
+    qc = QuantumCircuit(5)
+    i=1
+    for intg in [h11,h22,h33,h44]:
+        T = UnitaryGate(np.array([[1,0],[0,np.exp(-1j*intg*t)]]),label = 'T('+str(intg*t/np.pi)+'$\\pi$)').control(1)
+        qc.append(T,[0,i])
+        i+=1
+    
+    #qc.draw(output = 'mpl', filename = 'SEPTest')
     return qc
 
 #h_2 is simulated by two circuits simulating the two electron and three electorn operators respectively
@@ -80,6 +93,7 @@ def two_elec_prop(gate_string,theta):
             circuit.h(i)
         elif gate_string[i-1] == "Y":
             circuit.append(ydg,[i])
+    #circuit.draw(output = 'mpl', filename = '2EP'+str(gate_string))
 
 
     return circuit
@@ -91,6 +105,7 @@ def two_elec_prop_circuit(theta,t):
         circuit.append(two_elec_prop(string,-theta*t/4),range(circuit.num_qubits))
 
     circuit.name = 'Two-Elec-Prop(t='+str(t)+')'
+    #circuit.decompose().draw(output = 'mpl', filename = '2EP')
     
     return circuit
 
@@ -107,13 +122,14 @@ def three_elec_prop(theta,qubits):
     qc.cx(qubits[0],qubits[1])
     qc.crz(theta,0,qubits[1])
     qc.cx(qubits[0],qubits[1])
+    #qc.draw(output = 'mpl', filename = '3EP'+str(qubits))
 
     return qc
 
 def three_elec_prop_circuit(Theta,thetas,nus,t):
     qc = QuantumCircuit(5)
     #One and two-local interactions
-    qc.append(T_gate(Theta),[0])
+    qc.append(T_gate(Theta*t),[0])
     for i in range(len(thetas)):
         qc.crz(thetas[i]*t,0,i+1)
     #Three local interactions
@@ -121,6 +137,7 @@ def three_elec_prop_circuit(Theta,thetas,nus,t):
         qc.append(three_elec_prop(nu[0]*t,nu[1]),range(qc.num_qubits))
 
     qc.name = 'Three-Elec-Prop(t='+str(t)+')'
+    #qc.decompose().draw(output = 'mpl', filename = '3EPFull')
 
     return qc
 
@@ -175,24 +192,26 @@ def three_ep(t):
 
 #Putting it all together to generate the H_2 simulation circuit for time t, number of time steps (trotter order) num_t_steps, number of evaluation qubits num_eval_qubits and state preperation circuit state_prep
 
-def generate_H_2_circuit(t,num_t_steps,num_eval_qubits,state_prep):
+def generate_H_2_circuit(t,delta_t,num_eval_qubits,state_prep):
 
     #These can now be passed into the Trotterization method:
-    trotterized_circ = generate_unitary_decomposition([one_ep,two_ep,three_ep],num_t_steps,5,t)
+    #trotterized_circ = trotter_decomposition([one_ep,two_ep,three_ep],n_order,num_t_steps,5,t)
+    trotterized_circ = naive_trotter([one_ep,two_ep,three_ep],delta_t,5,t)
 
     #Simulate the trotter decomposition correctly to perform PEA and read out the eigenvalue
-    sim_circ = electronic_structure_simulation(4,num_eval_qubits,[trotterized_circ],state_prep)
+    sim_circ = electronic_structure_simulation(4,num_eval_qubits,trotterized_circ,state_prep)
+    #sim_circ.draw(output = 'mpl', filename = 'FullCirc')
 
-    return sim_circ
+    return sim_circ, trotterized_circ
 
 
-def phase_to_energy(phase,t):
+def unitary_eigenvalue_to_energy(e_value,t):
     """
-    :param phase: Estimated phase from simulation
+    :param phase: Estimated unitary eigenvalue from simulation
     :param t: Total simulation time from simulation
     """
     
-    return 1j*np.log(phase)/t
+    return 1j*np.log(e_value)/t
 
 #the function 'run_simulator' can then be run on the returned circuit to run it on the AERSimulator and return the estimated unitary eigenvalue of the simulated unitary. Passing this into the phase_to_energy function returns
 #the estimated energy eigenvalue of simulated hamiltonian.

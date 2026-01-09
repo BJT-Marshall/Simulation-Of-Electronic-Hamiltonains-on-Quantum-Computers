@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from qiskit.circuit.library import phase_estimation, StatePreparation, Initialize
 from qiskit_aer import AerSimulator
 #Local files
-from PEA import eigenvalue_from_results_obj, inverse_QFT
+from PEA import eigenvalue_from_results_obj, inverse_QFT, q_inv_QFT
 from Second_Quantised_Operators_Circuit import SecondQuantisedOperatorCircuit
 
 
@@ -25,19 +25,20 @@ def circuit_setup(num_sim_qubits,num_eval_qubits,state_prep_circuit = None):
         circuit.append(state_prep_circuit,range(num_eval_qubits,num_sim_qubits+num_eval_qubits))
     
     circuit.barrier()
+    circuit.decompose().draw(output = 'mpl', filename = '000TESTDJFNSKSD')
 
     return circuit
 
 
-def implement_unitary(current_circuit,unitary,control_qubit):
+def implement_unitary(current_circuit,unitary,num_eval_qubits,control_qubit):
     """
     Takes a preconstructed unitary in gate form with control operations specified to be dependant on an a first, additional isolated local qubit and appends it into the inputed circuit attaching control to a specified evaluation qubit in the current circuit. 
     For the purpose of phase estimation, this function will be called k-times for k-evaluation qubits iterating accross the evaluation qubits to estimate the phase of the unitary.
     Format of control_qubit input is the integer reffering to its index in the evaluation register. As this is first in the qubit ordering here anyway it doesnt matter.
     """
-    num_eval_qubits = current_circuit.num_qubits - unitary.num_qubits+1
+    sim_qubits = [x+num_eval_qubits for x in range(unitary.num_qubits-1)]
     qubit_map = [control_qubit]
-    for i in range(num_eval_qubits,unitary.num_qubits-1+num_eval_qubits):
+    for i in sim_qubits:
         qubit_map.append(i)
     current_circuit.append(unitary,qubit_map)
 
@@ -49,7 +50,8 @@ def finish_PEA_and_measure(current_circuit):
     Takes the circuit after application of the relevant unitaries the appropriate amount of times and completes the phase estimation algorithm through application of and inverse quantum fouier transform 
     and measurement of the evaluation qubits to the appropriate classical registers. 
     """
-    QFT = inverse_QFT(current_circuit.num_clbits)
+    QFT = q_inv_QFT(current_circuit.num_clbits)
+    #QFT = inverse_QFT(current_circuit.num_clbits)
     register_map = range(current_circuit.num_clbits)
     current_circuit.append(QFT,register_map)
     current_circuit.barrier()
@@ -60,23 +62,18 @@ def finish_PEA_and_measure(current_circuit):
 
 #Now to put it together to apply the unitary the correct number of times to perform PEA.
 
-def electronic_structure_simulation(num_sim_qubits,num_eval_qubits,unitaries,state_prep_circuit = None):
+def electronic_structure_simulation(num_sim_qubits,num_eval_qubits,unitary,state_prep_circuit = None):
     """Puts it all together! Takes a list of unitary operations in gate or circuit form (no barriers allowed it must be convertable to a gate) and applies them all sequentially and repeats this composite operation according to the phase estimation algorithm procedure."""
     qc = circuit_setup(num_sim_qubits,num_eval_qubits,state_prep_circuit)
     qc.barrier()
-    labels = [unitary.name for unitary in unitaries]
-    unitaries = [unitary for unitary in unitaries]
+    label = unitary.name
     for i in range(num_eval_qubits):
         for k in range(2**i):
-            for unitary in unitaries:
-                label = labels[unitaries.index(unitary)]
-                #unitary_temp = unitary**(2**i)
-                unitary_temp = unitary
-                #unitary_temp.name = label+"^"+str(2**i)
-                unitary_temp.name = label
-                qc=implement_unitary(qc,unitary_temp,i)
+            qc=implement_unitary(qc,unitary,num_eval_qubits,i)
         qc.barrier()
     qc = finish_PEA_and_measure(qc)
+
+    #qc.decompose().draw(output = 'mpl', filename = '0TESTHFDSFHDFHFFSFSF')
 
     return qc
 
